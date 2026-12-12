@@ -1608,6 +1608,13 @@ public partial class BaseAI
             return;
         }
 
+        if (step.NpcPath != null)
+        {
+            // an NPC teleport: we walk up to the NPC and talk to it (UseNpcTeleportStepAsync), not onto a door cell
+            _searchDestination = null;
+            return;
+        }
+
         var dest = new Point(step.SourceX, step.SourceY);
         if (_searchDestination == null || _searchDestination.Value != dest)
         {
@@ -2637,6 +2644,7 @@ public partial class BaseAI
             {
                 await HandleBuyingItemsAsync();
                 await HandleSkillBooksAsync();
+                await HandleNpcExplorationAsync();
             }
             if (!NudgePriority)
                 await HandleTradingAsync();
@@ -2661,6 +2669,13 @@ public partial class BaseAI
             }
             if (Client.IsProcessingNpc)
             {
+                await GameClock.Delay(WalkDelay);
+                continue;
+            }
+
+            if (traveling && !Client.Dead && CurrentNpcTravelStep() is { } npcStep)
+            {
+                await UseNpcTeleportStepAsync(npcStep);
                 await GameClock.Delay(WalkDelay);
                 continue;
             }

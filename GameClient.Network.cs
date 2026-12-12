@@ -742,6 +742,8 @@ public sealed partial class GameClient
                 break;
             case S.Chat chat:
                 HandleTradeFailChat(chat.Message);
+                if (chat.Type != ChatType.WhisperIn)
+                    CaptureNpcChat(chat.Message);
                 if (chat.Type == ChatType.System)
                     HandleTeleportChat(chat.Message);
                 if (chat.Type == ChatType.System &&
@@ -756,6 +758,8 @@ public sealed partial class GameClient
                 break;
             case S.ObjectChat oc:
                 HandleTradeFailChat(oc.Text);
+                if (oc.Type != ChatType.WhisperIn)
+                    CaptureNpcChat(oc.Text);
                 if (oc.Type == ChatType.System)
                     HandleTeleportChat(oc.Text);
                 if (oc.Type == ChatType.System &&

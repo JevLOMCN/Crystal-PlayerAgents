@@ -1542,6 +1542,9 @@ public sealed partial class GameClient
         var allMaps = new HashSet<string>(entries.Select(e => e.MapFile));
         foreach (var m in _movementMemory.GetKnownMaps())
             allMaps.Add(m);
+        if (NpcButtonMemoryBank.Instance != null)
+            foreach (var m in NpcButtonMemoryBank.Instance.GetTeleportMaps())
+                allMaps.Add(m);
 
         // Build a lookup of the minimum recorded level for each map
         var minLevels = entries

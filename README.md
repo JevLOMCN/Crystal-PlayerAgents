@@ -96,13 +96,35 @@ human players (range, facing, bind flags, bag space, the trade delay).
   which maps allow or block Random and Town Teleports (the server refuses with a message) and remember it.
 - Town Teleport scrolls are used for sell/repair/buy rounds and as an emergency escape at low HP.
 
+### NPC teleports
+
+Some NPCs move players between maps (and are often the only way onto maps with no walkable route, such as islands).
+The bots learn these on their own, with nothing about any particular NPC built in:
+
+- An idle, healthy bot walks to an NPC whose buttons have not all been tried yet, opens its dialog and presses each
+  button, following buttons that open further pages (up to three pages deep). Shop and storage buttons are left
+  to the shopping code.
+- After each press the bot records what happened: whether it was moved (and to which map and position), how much gold
+  left its purse, and what the NPC said. Prices and level requirements are read from that text as well
+  ("500 gold", "level 25"), so a refusal teaches the bots who may use a teleport.
+- Everything is stored in that NPC's file under `npcs\`, in its `Buttons` list. Only one bot works through an NPC at
+  a time, and a button that has been tried is never pressed again by another bot.
+- The travel planner treats a confirmed teleport as a route between maps, next to the doors the bots have walked
+  through. Teleports the bot cannot afford, or is too low level for, are left out. If a teleport stops working
+  (refused, NPC gone) that route is avoided for a while and the bot plans another way.
+- When a route uses a teleport, the bot walks up to the NPC and presses the same buttons in the same order.
+- Maps that can only be reached by a teleport also count as known maps, so the bots can explore them.
+
+A bot that tests a teleport button really is moved (and pays the price), so expect bots to end up on other maps
+while the buttons are being tried.
+
 ### Learned memory shared by all bots
 
 All stored as JSON in `memory\` next to the executable, shared between every agent in the process (and between runs):
 
 | File | What it records |
 |---|---|
-| `npc_memory.json` | NPC positions and what they sell/buy |
+| `npcs\` | One JSON file per NPC (for example `n0_Teleport_Harrison_300_300.json`): its position, what it sells and buys, and what each of its dialog buttons does (teleports, costs, level requirements, refusals). An old single `npc_memory.json` is split into these files automatically the first time it is found. |
 | `movement_memory.json` | Doors and map-to-map connections |
 | `exp_rate_memory.json` | Exp per hour per map, class and level |
 | `monster_memory.json` | Highest damage seen from each monster, exp samples |

@@ -12,6 +12,17 @@ public sealed class MapMovementEntry
     public string DestinationMap { get; set; } = string.Empty;
     public int DestinationX { get; set; }
     public int DestinationY { get; set; }
+
+    // Set only for routes taken by talking to an NPC (they are built from the NPC button memory, never saved here):
+    // SourceX/Y is then the NPC's position and NpcPath the buttons to press, "@Main>@Teleport".
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? NpcName { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? NpcPath { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? GoldCost { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? MinLevel { get; set; }
 }
 
 public sealed class MapMovementMemoryBank : MemoryBankBase<MapMovementEntry>

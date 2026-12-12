@@ -384,6 +384,8 @@ internal class Program
             var safezoneMemory = new SafezoneMemoryBank(safezoneFile);
 
             MapTeleportMemoryBank.Instance = new MapTeleportMemoryBank(Path.Combine(memoryDir, "map_teleport_memory.json"));
+            NpcMemoryBank.Instance = npcMemory;
+            NpcButtonMemoryBank.Instance = new NpcButtonMemoryBank(npcMemory);
 
             var navManager = new NavDataManager();
 

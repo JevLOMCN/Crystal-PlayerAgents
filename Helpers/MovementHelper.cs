@@ -172,6 +172,13 @@ public static class MovementHelper
             .Where(e => e.SourceMap != e.DestinationMap)
             .ToList();
 
+        // NPC teleports are routes too, and often the only way to maps with no walkable path (islands...).
+        // Ones this player cannot afford or is too low level for are left out. Doors are listed first, so when a
+        // door route and a teleport are equally short the free one is preferred.
+        var npcRoutes = NpcButtonMemoryBank.Instance?.GetTeleportRoutes(client.Level, client.Gold, client.IsNpcTeleportBlocked);
+        if (npcRoutes != null)
+            entries.AddRange(npcRoutes.Where(e => e.SourceMap != e.DestinationMap));
+
         var entriesBySource = entries
             .GroupBy(e => e.SourceMap)
             .ToDictionary(g => g.Key, g => g.ToList());
