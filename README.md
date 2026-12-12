@@ -1,6 +1,6 @@
 # PlayerAgents
 
-A headless multi-bot client for **Crystal Mir 2**. It logs in as many real player characters at once, plays them
+A headless multi-bot client for [**Crystal Mir 2**](https://github.com/Suprcode/Crystal). It logs in as many real player characters at once, plays them
 with class-aware AI, and records what it learns so you can see how your server's database actually plays:
 how fast each class levels, which maps give the best exp, which monsters kill low-level characters, and where
 the economy or shops are broken.
