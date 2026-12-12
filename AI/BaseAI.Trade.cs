@@ -16,7 +16,7 @@ public partial class BaseAI
 {
     private static readonly TimeSpan TradeSearchInterval = TimeSpan.FromMinutes(3);
     private const int TradeSearchRange = 16;      // cells; also the server's trade range
-    private const int MaxItemsPerTrade = 3;
+    private const int MaxItemsPerTrade = 10;      // the server's trade window has 10 slots
 
     private DateTime _nextTradeSearch = DateTime.MinValue;
 
@@ -115,9 +115,21 @@ public partial class BaseAI
         public int Score => Give.Count > 0 && Get.Count > 0 ? 3 : Get.Count > 0 ? 2 : 1;
     }
 
-    /// <summary>One item per kind, so we do not hand over several things that all fill the same slot.</summary>
+    /// <summary>
+    /// Items worth sending in one trade, up to the size of the trade window. We do not hand over several things that
+    /// all fill the same slot: one per kind, two for rings and bracelets (two worn slots), and every different
+    /// skill book (each one is a separate skill).
+    /// </summary>
     private static List<UserItem> OnePerKind(IEnumerable<UserItem> items) =>
-        items.GroupBy(i => i.Info!.Type).Select(g => g.First()).Take(MaxItemsPerTrade).ToList();
+        items.GroupBy(i => i.Info!.Type)
+            .SelectMany(g => g.Key switch
+            {
+                ItemType.Book => g.GroupBy(b => b.Info!.Index).Select(x => x.First()),
+                ItemType.Ring or ItemType.Bracelet => g.Take(2),
+                _ => g.Take(1)
+            })
+            .Take(MaxItemsPerTrade)
+            .ToList();
 
     private TradeMatch? FindTradePartner()
     {
