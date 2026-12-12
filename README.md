@@ -1,2 +1,192 @@
-# Crystal PlayerAgents
-A headless multi-bot client for Crystal Mir 2.
+# PlayerAgents
+
+A headless multi-bot client for **Crystal Mir 2**. It logs in as many real player characters at once, plays them
+with class-aware AI, and records what it learns so you can see how your server's database actually plays:
+how fast each class levels, which maps give the best exp, which monsters kill low-level characters, and where
+the economy or shops are broken.
+
+It speaks the normal client protocol, so the server treats the bots as ordinary players. Nothing on the server
+needs to change (apart from the optional settings below).
+
+## What it is for
+
+- **Balance testing.** Run dozens or hundreds of characters for hours and compare levelling speed per class and per map.
+- **Exp-rate testing.** Run at an accelerated game speed and read exp/hour per map from the logs.
+- **Content testing.** Bots visit NPCs, buy and sell, repair, learn skill books, use storage, tame mounts and
+  travel between maps, so broken shops, unreachable maps and missing books show up quickly.
+
+## Design rule: nothing is hardcoded to one database
+
+Skill levels, costs, ranges, monster stats, exp values, shop contents and map layouts are read from the server's
+data or learned at runtime. The same build can be pointed at a different database. Anything the bots cannot read
+directly (for example, whether a map blocks teleport scrolls) is learned by trying it and is stored in the memory
+files.
+
+## Features
+
+### Gameplay AI (all five classes)
+
+- Warrior, Wizard, Taoist, Assassin and Archer each have their own combat AI.
+- Skills are used from the learned skill list, with the best spell chosen from learned damage statistics.
+- Ranged classes kite, keep an effective shooting distance and treat monsters differently from melee classes
+  because they can fight from range.
+- Risk-aware target choice: monsters that have been killing characters are avoided, using a learned death rate
+  rather than a fixed list. A bot that is already fighting something, or is next to it and healthy, fights back
+  instead of freezing.
+- Monsters that cannot be hurt by the bot's attack type (for example, tree-type monsters that only take melee
+  hits) are skipped.
+- Potions, repairs, mounts, grouping and levelling-map selection are handled automatically.
+
+### Economy and NPCs
+
+- Sell, repair, buy potions, torches, scrolls and food; ammunition/amulets for the classes that need them.
+- Skill books: bots look for book sellers they can use (class and level requirements always apply), buy, and learn
+  them. Books dropped by monsters are kept and learned too.
+- Storage use, and a shop-blocking rule so a bot does not keep walking to a shop that sold it nothing.
+- NPCs that nobody has opened yet are explored, and their stock is remembered for all bots.
+
+### Travel
+
+- Bots remember the doors they have walked through and build routes between maps from that.
+- **Random Teleport scrolls** are used to cross large maps faster, and to get out of dead ends. A bot reads one
+  when it is far from where it needs to be and a random landing spot would, on average, be closer. The bots learn
+  which maps allow or block Random and Town Teleports (the server refuses with a message) and remember it.
+- Town Teleport scrolls are used for sell/repair/buy rounds and as an emergency escape at low HP.
+
+### Learned memory shared by all bots
+
+All stored as JSON in `memory\` next to the executable, shared between every agent in the process (and between runs):
+
+| File | What it records |
+|---|---|
+| `npc_memory.json` | NPC positions and what they sell/buy |
+| `movement_memory.json` | Doors and map-to-map connections |
+| `exp_rate_memory.json` | Exp per hour per map, class and level |
+| `monster_memory.json` | Highest damage seen from each monster, exp samples |
+| `skill_stats_memory_v2.json` | Per class, spell, monster and level band: uses, hits, damage |
+| `death_memory.json` | Where and to what bots die (decays over about three days) |
+| `safezone_memory.json` | Safe zones |
+| `map_teleport_memory.json` | Maps that allow or block Random/Town Teleport scrolls |
+| `players\` | Per-character personality and group settings |
+
+If you change the exp table, monster stats or other balance data, delete the matching memory files so the bots
+re-learn instead of acting on stale numbers.
+
+### Logging
+
+- `logs\level_log.csv`: level-ups per character.
+- `logs\activity_log.csv`: a time breakdown per character every five minutes (attacking, roaming, buying,
+  travelling and so on) with map, level and exp gained.
+- `Error.txt`: errors with the character name and map. A bot whose agent crashes is restarted automatically,
+  and the full exception is written here.
+- With more than one agent the console is replaced by a live summary table (one line per bot), so the console
+  itself is not a log. Read `Error.txt` for problems.
+
+## Requirements
+
+- Windows, [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) (to build) or the .NET 8 runtime.
+- A running Crystal server and the matching game **client folder**. The agents need the client's `.map` files and
+  its `Shared.dll` (they do not need to run the client).
+- The Crystal repository checked out so `..\Shared\Shared.csproj` exists (PlayerAgents references it).
+
+## Setup
+
+1. **Build**
+
+   ```
+   cd PlayerAgents
+   dotnet build -c Release
+   ```
+
+   Output: `bin\Release\net8.0\PlayerAgents.exe`. Close any running agents before rebuilding, or the exe is locked.
+
+2. **Configure** `config.json` (place it next to the exe; a default is created on first run):
+
+   | Setting | Meaning |
+   |---|---|
+   | `ServerIP`, `ServerPort` | Your server (default `127.0.0.1`, `7000`) |
+   | `PlayerCount` | Number of bots to run. Bots use accounts `acc001`, `acc002`… with password `pass001`… and characters `hero1`, `hero2`…. Missing accounts are created automatically. |
+   | `Agents` | Alternative to `PlayerCount`: a list of `{ AccountID, Password, CharacterName }` |
+   | `AccountID`, `Password`, `CharacterName` | A single bot (also settable with `--account`, `--password`, `--character`) |
+   | `ConcurrentLogins` | How many characters may log in at the same moment |
+   | `MaximumConnections` | Connection cap, `0` = no cap |
+   | `AutoScale`, `AutoScaleMinCpu`, `AutoScaleMaxCpu`, `AutoScaleBatchSize` | Add or remove bots automatically to keep CPU between the two limits |
+   | `GameSpeed` | **Must equal the server's `GameSpeed`.** All bot delays and exp/hour figures run in game time. `1` = normal |
+   | `MapDirectory` | The client's `Map` folder (single backslashes are fine) |
+   | `SharedDllPath` | The client's `Shared.dll`, or the folder that contains it |
+   | `Debug` | Per-bot cycle counters in the summary table |
+
+   Point `MapDirectory` and `SharedDllPath` straight at your client folder so you do not need copies.
+
+3. **Server settings for testing**
+
+   - `GameSpeed` in the server's `Settings.ini` matching the agents' `GameSpeed`.
+   - Connections from the same machine are exempt from the packet limit in this repository's server build; a
+     server without that change may block the agents' IP for sending too many packets.
+
+4. **Run**
+
+   ```
+   bin\Release\net8.0\PlayerAgents.exe
+   ```
+
+   or `launch_agents.bat`, which starts one `PlayerAgents.exe` per line (`account password character`) of an
+   `account_password_charlist.txt` next to it.
+
+Start small (`PlayerCount` of 1 to 5) the first time to confirm login, maps and the server speed are right, then scale up.
+
+## Talking to the bots (whispers)
+
+Whisper a bot from a normal player. Every command and chat gets one reply and does not change anything permanently,
+except instructions, which send the bot somewhere.
+
+### Chat
+
+| You say | Bot replies |
+|---|---|
+| `wru`, `where are you`, `where are u`, `where r u` | `I am at <Map>` or just `<Map>` |
+| `wuut`, `wyd`, `what are you doing`, `what are u up to`, `what u doing` | What it is doing now, e.g. `I'm killing <Monster> at <Map>`, `I'm restocking items/<types> at <Map>`, `I'm putting stuff in my storage at <Map>`, `I'm finding something to kill at <Map>` |
+
+### Instructions
+
+Start with `You should…`, `Go and…`, `Try and…`, `Head to…`, `Go to…`, `Travel to…`, `Hunt in…` or similar.
+
+| You say | What happens |
+|---|---|
+| `You should go and hunt in D001` | Travels to map file `D001` if a route is known. Otherwise replies `I'm not sure where that is`. |
+| `You should go to 123 45` | Walks to that cell on its current map (use this for a door it has not found) |
+| `Go to n0 and hunt in D001 which is at 152,41` | Travels to `n0`, then walks to cell 152,41. If the cell is a door, it ends up in `D001` and stays |
+| `You should try another map` | Its next map choice is an exploration pick |
+
+Instructions take priority over shopping, selling and repairing. After stepping through a door the bot stays on the
+new map for about 40 game minutes, recording the route and the exp rate. Dying cancels the instruction. Maps are
+named by their map file (`D001`), not by their display title.
+
+### Debug commands
+
+Whisper these to a bot. Each is answered with a short whisper.
+
+`debug` / `enddebug` (stream the bot's log to you), `focus` / `endfocus`, `sort`, `inventory`, `lastaction`, `path`,
+`tame`, `sell` (force a sell/repair/buy round), `isolate`, `item <index>`, `goto <x> <y>`, `goto <map>`,
+`goto <map> <x> <y>`, `bestmap <map>`.
+
+## Project layout
+
+```
+PlayerAgents\
+  Program.cs                entry point, config, agent supervision (restarts dropped agents)
+  GameClient*.cs            protocol client: login, packets, inventory, NPCs, skills, teleports, debug whispers
+  AI\BaseAI.cs              shared behaviour: targeting, danger model, shopping, travel, chat, instructions
+  AI\{Warrior,Wizard,Taoist,Assassin,Archer}AI.cs   class-specific combat
+  memory\                   learned data (banks) and their JSON files
+  Map\, Helpers\            map loading, pathfinding, movement
+  ActivityLog.cs, LevelLog.cs, Logger.cs   logs and the summary table
+```
+
+## Notes and limits
+
+- The console shows a summary table, not a log, when more than one bot runs. Use `Error.txt` and `logs\`.
+- Random Teleport rules and shop stock are learned from play, so the first run on a new database is the least
+  efficient one.
+- Bots buy Random Teleport scrolls only if a shop on your server sells them.
+- Characters are real characters: they gain items, gold and exp in your database. Use a test database.
