@@ -60,8 +60,9 @@ public static class TradeLog
                 b.PlayerClass?.ToString() ?? string.Empty,
                 b.Level,
                 LevelLog.Escape(Path.GetFileNameWithoutExtension(a.CurrentMapFile ?? string.Empty)),
-                LevelLog.Escape(string.Join("; ", s.InitiatorItems)),
-                LevelLog.Escape(string.Join("; ", s.ResponderItems)),
+                // several items share one cell; " + " is not treated as a column separator by any spreadsheet locale
+                LevelLog.Escape(string.Join(" + ", s.InitiatorItems)),
+                LevelLog.Escape(string.Join(" + ", s.ResponderItems)),
                 LevelLog.Escape(s.Reason),
                 LevelLog.Escape(success ? string.Empty : s.FailReason ?? "unknown"));
             Write(line);
