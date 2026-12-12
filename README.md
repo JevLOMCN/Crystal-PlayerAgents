@@ -78,7 +78,8 @@ re-learn instead of acting on stale numbers.
 - `logs\activity_log.csv`: a time breakdown per character every five minutes (attacking, roaming, buying,
   travelling and so on) with map, level and exp gained.
 - `Error.txt`: errors with the character name and map. A bot whose agent crashes is restarted automatically,
-  and the full exception is written here.
+  and the full exception is written here (`Agent error (restarting): …`). An error while handling a single server
+  packet is logged as `Packet handler error (<packet>): …` and the bot keeps playing instead of disconnecting.
 - With more than one agent the console is replaced by a live summary table (one line per bot), so the console
   itself is not a log. Read `Error.txt` for problems.
 
@@ -92,15 +93,24 @@ re-learn instead of acting on stale numbers.
 
 ## Setup
 
-1. **Build**
+1. **Get the code and build**
 
    ```
-   cd "Crystal PlayerAgents"
+   git clone https://github.com/JevLOMCN/Crystal-PlayerAgents.git
+   cd Crystal-PlayerAgents
    dotnet build -c Release
    ```
 
-   The build references your `Shared.dll` through the `SharedDll` property in `PlayerAgents.csproj`. Change the
-   default path there, or override it for one build:
+   **Before the first build, set the path to your `Shared.dll`.** `PlayerAgents.csproj` has a `SharedDll` property
+   whose default points at the author's client folder, so on any other machine the build fails with errors like
+   `The type or namespace name 'Shared' could not be found` until you change it. Either edit the default in
+   `PlayerAgents.csproj`:
+
+   ```xml
+   <SharedDll Condition="'$(SharedDll)' == ''">C:\path\to\your\client\Shared.dll</SharedDll>
+   ```
+
+   or override it for one build without editing the file:
 
    ```
    dotnet build -c Release -p:SharedDll="C:\path\to\your\client\Shared.dll"
@@ -170,9 +180,16 @@ Start with `You should…`, `Go and…`, `Try and…`, `Head to…`, `Go to…`,
 | `Go to n0 and hunt in D001 which is at 152,41` | Travels to `n0`, then walks to cell 152,41. If the cell is a door, it ends up in `D001` and stays |
 | `You should try another map` | Its next map choice is an exploration pick |
 
-Instructions take priority over shopping, selling and repairing. After stepping through a door the bot stays on the
-new map for about 40 game minutes, recording the route and the exp rate. Dying cancels the instruction. Maps are
-named by their map file (`D001`), not by their display title.
+Instructions take priority over shopping, selling and repairing: a bot on its way to a shop abandons the walk, and
+shopping resumes once it has arrived. After stepping through a door the bot stays on the new map for about 40 game
+minutes, recording the route and the exp rate. Dying cancels the instruction. Maps are named by their map file
+(`D001`), not by their display title. A bot only travels to a map it already has a route to; give it the door's
+cell on the map next to it to teach it a new route. Messages are matched on their opening words, so
+`go to 123 45` works but a bare `123 45` does not.
+
+While an instruction is being followed, `wuut` reports it, for example `I'm heading to 152,41 on n0 (currently at
+SerpentValley)`. When travelling it also tells you how many Random Teleport scrolls the bot carries and whether
+they are allowed on that map.
 
 ### Debug commands
 
@@ -181,6 +198,18 @@ Whisper these to a bot. Each is answered with a short whisper.
 `debug` / `enddebug` (stream the bot's log to you), `focus` / `endfocus`, `sort`, `inventory`, `lastaction`, `path`,
 `tame`, `sell` (force a sell/repair/buy round), `isolate`, `item <index>`, `goto <x> <y>`, `goto <map>`,
 `goto <map> <x> <y>`, `bestmap <map>`.
+
+## Troubleshooting
+
+| Symptom | Likely cause and what to check |
+|---|---|
+| `Could not find <name>` when whispering | The character is offline (not logged in yet, or reconnecting). Search `Error.txt` for the name. |
+| A bot keeps logging off and on | Check the server log for `Disconnected (reason N)`: `20` = the bot closed the connection (look for `Packet handler error` / `Agent error` in `Error.txt`), `21` = the bot sent nothing for the whole timeout, `22` = the bot asked to disconnect. |
+| Many `Timed out waiting for NPC dialog` lines | The server is slow to answer NPC requests (heavy load, or a very high `GameSpeed`). Lower `PlayerCount` or `GameSpeed`. |
+| Bots stand in a line at an NPC | They are waiting for the same NPC. A shop that sells nothing they need is skipped for ten game minutes. |
+| Bots stay in a low-level area | The map choice is learned from exp rates. Delete `exp_rate_memory.json`, `monster_memory.json` and `death_memory.json` after changing balance data, or send a bot somewhere with the instructions above. |
+| Exp/hour numbers look wrong | `GameSpeed` in `config.json` must match the server's `GameSpeed`. |
+| `Shared.dll was not found` / `The map folder was not found` | Set `SharedDllPath` and `MapDirectory` in `config.json`. |
 
 ## Project layout
 
@@ -203,3 +232,8 @@ Crystal PlayerAgents\
   efficient one.
 - Bots buy Random Teleport scrolls only if a shop on your server sells them.
 - Characters are real characters: they gain items, gold and exp in your database. Use a test database.
+
+## License
+
+Public domain (see `LICENSE`).
+
