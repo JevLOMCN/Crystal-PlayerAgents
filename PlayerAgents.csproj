@@ -4,9 +4,15 @@
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Compiled Shared.dll from your Crystal client (the server's copy is the same file).
+         Override with: dotnet build -c Release -p:SharedDll="C:\path\to\Shared.dll" -->
+    <SharedDll Condition="'$(SharedDll)' == ''">G:\Mir2\Crystal\GitHub Uploader\Suprcode Test Changes\Client - GT Test\Shared.dll</SharedDll>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\Shared\Shared.csproj" />
+    <Reference Include="Shared">
+      <HintPath>$(SharedDll)</HintPath>
+      <Private>true</Private>
+    </Reference>
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="System.Diagnostics.PerformanceCounter" Version="8.0.0" />

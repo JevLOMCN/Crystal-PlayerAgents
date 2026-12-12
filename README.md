@@ -86,19 +86,28 @@ re-learn instead of acting on stale numbers.
 
 - Windows, [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) (to build) or the .NET 8 runtime.
 - A running Crystal server and the matching game **client folder**. The agents need the client's `.map` files and
-  its `Shared.dll` (they do not need to run the client).
-- The Crystal repository checked out so `..\Shared\Shared.csproj` exists (PlayerAgents references it).
+  its compiled `Shared.dll` (they do not need to run the client). The server's `Shared.dll` is the same file and
+  works equally well.
+- No Crystal source is needed. PlayerAgents is a standalone project that compiles against the compiled `Shared.dll`.
 
 ## Setup
 
 1. **Build**
 
    ```
-   cd PlayerAgents
+   cd "Crystal PlayerAgents"
    dotnet build -c Release
    ```
 
+   The build references your `Shared.dll` through the `SharedDll` property in `PlayerAgents.csproj`. Change the
+   default path there, or override it for one build:
+
+   ```
+   dotnet build -c Release -p:SharedDll="C:\path\to\your\client\Shared.dll"
+   ```
+
    Output: `bin\Release\net8.0\PlayerAgents.exe`. Close any running agents before rebuilding, or the exe is locked.
+   Rebuild if you update `Shared.dll` after changing packets or enums on the server.
 
 2. **Configure** `config.json` (place it next to the exe; a default is created on first run):
 
@@ -116,13 +125,16 @@ re-learn instead of acting on stale numbers.
    | `SharedDllPath` | The client's `Shared.dll`, or the folder that contains it |
    | `Debug` | Per-bot cycle counters in the summary table |
 
-   Point `MapDirectory` and `SharedDllPath` straight at your client folder so you do not need copies.
+   Point `MapDirectory` and `SharedDllPath` straight at your client folder so you do not need copies. The
+   `SharedDllPath` DLL is loaded at run time, so the running agents always use the same `Shared.dll` as the client
+   even if the build used a different copy.
 
 3. **Server settings for testing**
 
    - `GameSpeed` in the server's `Settings.ini` matching the agents' `GameSpeed`.
-   - Connections from the same machine are exempt from the packet limit in this repository's server build; a
-     server without that change may block the agents' IP for sending too many packets.
+   - Many bots send a lot of packets from one address. If your server has a per-IP packet limit
+     (`Settings.MaxPacket`), exempt connections from the machine the agents run on, or the server may block their
+     IP.
 
 4. **Run**
 
@@ -173,7 +185,8 @@ Whisper these to a bot. Each is answered with a short whisper.
 ## Project layout
 
 ```
-PlayerAgents\
+Crystal PlayerAgents\
+  PlayerAgents.csproj       standalone project; references the compiled Shared.dll (SharedDll property)
   Program.cs                entry point, config, agent supervision (restarts dropped agents)
   GameClient*.cs            protocol client: login, packets, inventory, NPCs, skills, teleports, debug whispers
   AI\BaseAI.cs              shared behaviour: targeting, danger model, shopping, travel, chat, instructions
