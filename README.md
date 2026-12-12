@@ -8,6 +8,29 @@ the economy or shops are broken.
 It speaks the normal client protocol, so the server treats the bots as ordinary players. Nothing on the server
 needs to change (apart from the optional settings below).
 
+## Authorised use only
+
+> **Only run these bots on servers you own or operate, or where the server owner has given you explicit permission.**
+> PlayerAgents is a testing tool for server owners and developers. Using automated clients on someone else's
+> server, against their rules, or to gain an advantage in a live game is not what this project is for, and we do
+> not support or condone it. You are responsible for how you use it.
+
+Because the bots speak the normal client protocol, they look like ordinary players to the server. If you run a
+public server and do not want unauthorised bots (this one or any other), **we recommend that server owners
+protect their client/server protocol**, for example by:
+
+- **Obfuscating `Shared.dll`** (the assembly that defines the packets, enums and data structures), so it cannot be
+  referenced or loaded as-is by a third-party tool.
+- **Shuffling or remapping the packet IDs and packet layouts** (and changing them per release), so a client built
+  against the stock protocol cannot talk to your server.
+- Keeping your **client and `Shared.dll` private**: do not publish them, and do not give them to people you do not
+  trust. PlayerAgents needs your client's `Shared.dll` and `.map` files to work.
+- Using the server's own limits: per-IP connection and packet limits, login throttling, and account/IP blocking.
+
+None of these is a guarantee on its own. Layering them makes unauthorised use much harder. If you are a server
+owner testing your own server, keep your copy of PlayerAgents and your obfuscated `Shared.dll` together, and build
+against that `Shared.dll` (see Setup).
+
 ## What it is for
 
 - **Balance testing.** Run dozens or hundreds of characters for hours and compare levelling speed per class and per map.
@@ -45,6 +68,26 @@ files.
 - Storage use, and a shop-blocking rule so a bot does not keep walking to a shop that sold it nothing.
 - NPCs that nobody has opened yet are explored, and their stock is remembered for all bots.
 
+### Trading between bots
+
+Bots trade with each other through the normal player trade window, so the server applies every rule it applies to
+human players (range, facing, bind flags, bag space, the trade delay).
+
+- A bot with gear or skill books it will never use looks for a nearby bot (same map, within trade range, not
+  fighting or shopping) that would use them: a piece of equipment that beats what it wears, or a skill book for its
+  class that it has not learned.
+- If the other bot has something the first one wants, they swap. Otherwise the item is simply handed over, which
+  offloads it instead of selling it to an NPC.
+- "Useful" comes from each bot's own equipment-scoring and book rules, nothing is hardcoded to one database.
+- To trade the two bots walk next to each other, face each other, one sends the request, the other accepts, both
+  put their items in, check that the other side's items are the ones agreed, then both confirm.
+- Bots switch trading on at login (the equivalent of the `@AllowTrade` command). Set `"Trading": false` in
+  `config.json` to turn all of this off.
+- Matching happens between the bots running in the same process. Bots started as separate processes (for example
+  by `launch_agents.bat`) do not trade with each other.
+- A failed trade is cancelled (the server returns the items) and that pair of bots is not matched again for ten
+  minutes.
+
 ### Travel
 
 - Bots remember the doors they have walked through and build routes between maps from that.
@@ -77,6 +120,11 @@ re-learn instead of acting on stale numbers.
 - `logs\level_log.csv`: level-ups per character.
 - `logs\activity_log.csv`: a time breakdown per character every five minutes (attacking, roaming, buying,
   travelling and so on) with map, level and exp gained.
+- `logs\trade_log.csv`: one row per bot-to-bot trade attempt: time, `Completed` or `Failed`, the type (`Swap`: both
+  give, `Gift`: only the bot that started it gives, `Request`: only the other bot gives), both characters (class and
+  level), the map and what each side gave. `Reason` says why the trade was made (`Mutually needed`, `Other person
+  needed` or `I needed`) and `FailReason` says why a failed trade failed (for example "partner never turned to face
+  me" or "the server cancelled the trade"). Written by the bot that started the trade.
 - `Error.txt`: errors with the character name and map. A bot whose agent crashes is restarted automatically,
   and the full exception is written here (`Agent error (restarting): …`). An error while handling a single server
   packet is logged as `Packet handler error (<packet>): …` and the bot keeps playing instead of disconnecting.
@@ -134,6 +182,7 @@ re-learn instead of acting on stale numbers.
    | `MapDirectory` | The client's `Map` folder (single backslashes are fine) |
    | `SharedDllPath` | The client's `Shared.dll`, or the folder that contains it |
    | `Debug` | Per-bot cycle counters in the summary table |
+   | `Trading` | `true` (default) lets bots trade items with each other, `false` disables it |
 
    Point `MapDirectory` and `SharedDllPath` straight at your client folder so you do not need copies. The
    `SharedDllPath` DLL is loaded at run time, so the running agents always use the same `Shared.dll` as the client

@@ -9,7 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using PlayerAgents.Map;
 
-public class BaseAI
+public partial class BaseAI
 {
     protected readonly GameClient Client;
     protected static readonly Random Random = new();
@@ -51,6 +51,7 @@ public class BaseAI
     {
         Client = client;
         Client.ItemScoreFunc = GetItemScore;
+        InitTrading();
         Client.DesiredItemsProvider = () => DesiredItems;
         Client.AbortNpcWalk = () => NudgePriority;
         Client.MovementEntryRemoved += OnMovementEntryRemoved;
@@ -356,6 +357,7 @@ public class BaseAI
             return $"I'm {action.TrimEnd('.')} (currently at {map}, {Client.RandomTeleportCount} random teleports, " +
                    $"{(Client.RandomTeleportAllowedHere == false ? "not allowed here" : "allowed here")})";
         if (action.StartsWith("exploring npc", StringComparison.OrdinalIgnoreCase)) return $"I'm checking out an NPC at {map}";
+        if (action.StartsWith("trading", StringComparison.OrdinalIgnoreCase)) return $"I'm {action} at {map}";
         if (action.StartsWith("reviving", StringComparison.OrdinalIgnoreCase)) return $"I'm reviving at {map}";
         if (action.StartsWith("harvesting", StringComparison.OrdinalIgnoreCase)) return $"I'm harvesting at {map}";
 
@@ -2636,6 +2638,8 @@ public class BaseAI
                 await HandleBuyingItemsAsync();
                 await HandleSkillBooksAsync();
             }
+            if (!NudgePriority)
+                await HandleTradingAsync();
             await HandleGroupingAsync();
             _nudgeStepped = false;
             await ProcessBestMapAsync();

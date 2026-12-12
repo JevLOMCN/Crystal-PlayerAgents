@@ -689,6 +689,27 @@ public sealed partial class GameClient
             case S.NewItemInfo nii:
                 ItemInfoDict[nii.Info.Index] = nii.Info;
                 break;
+            case S.TradeRequest tradeReq:
+                OnTradeRequestPacket(tradeReq);
+                break;
+            case S.TradeAccept tradeAccept:
+                OnTradeAcceptPacket(tradeAccept);
+                break;
+            case S.TradeItem tradeItems:
+                OnTradeItemPacket(tradeItems);
+                break;
+            case S.DepositTradeItem tradeDeposit:
+                OnDepositTradeItemPacket(tradeDeposit);
+                break;
+            case S.RetrieveTradeItem tradeRetrieve:
+                OnRetrieveTradeItemPacket(tradeRetrieve);
+                break;
+            case S.TradeConfirm:
+                OnTradeEndedPacket(true);
+                break;
+            case S.TradeCancel:
+                OnTradeEndedPacket(false);
+                break;
             case S.GainedItem gi:
                 Bind(gi.Item);
                 UserItem? invItem = null;

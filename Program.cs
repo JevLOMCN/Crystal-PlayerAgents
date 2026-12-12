@@ -29,6 +29,8 @@ public sealed class Config
     public double AutoScaleMaxCpu { get; set; } = 60.0;
     public int AutoScaleBatchSize { get; set; } = 50;
     public bool Debug { get; set; } = false;
+    // Let the bots swap items they cannot use with bots that can (needs the server's player trading enabled).
+    public bool Trading { get; set; } = true;
     // Must match the server's Settings.ini [Game] GameSpeed. The agents then run all their delays,
     // cooldowns and exp/hour measurements in game time. 1 = normal speed.
     public double GameSpeed { get; set; } = 1.0;
@@ -341,6 +343,7 @@ internal class Program
             }
             ParseArgs(args, index, config);
 
+            TradeBroker.Enabled = config.Trading;
             GameClock.Speed = config.GameSpeed <= 0 ? 1.0 : config.GameSpeed;
             if (GameClock.Speed != 1.0)
                 Console.WriteLine($"Game speed x{GameClock.Speed:0.##} (make sure the server's GameSpeed is set to the same value)");
@@ -635,8 +638,19 @@ internal class Program
             _ => new BaseAI(client)
         };
 
+        // Player trading only works when both sides have it switched on (the @AllowTrade command).
+        if (TradeBroker.Enabled)
+            await client.SetAllowTradeAsync(true);
+
         client.UpdateAction("running AI");
-        await ai.RunAsync();
+        try
+        {
+            await ai.RunAsync();
+        }
+        finally
+        {
+            TradeBroker.Unregister(ai);
+        }
         var name = client.PlayerName;
         client.UpdateAction("AI stopped");
     }
