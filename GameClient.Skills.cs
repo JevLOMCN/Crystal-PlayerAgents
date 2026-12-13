@@ -226,6 +226,7 @@ public sealed partial class GameClient
         _levelMonsterExp.TryGetValue(monsterName, out var cur);
         _levelMonsterExp[monsterName] = (cur.Count + 1, cur.Exp + amount);
         _levelKills++;
+        TotalKills++;
         _levelKillExp += amount;
         string map = Path.GetFileNameWithoutExtension(_currentMapFile ?? string.Empty);
         _levelMapExp.TryGetValue(map, out var mapExp);
@@ -356,6 +357,9 @@ public sealed partial class GameClient
     private readonly Dictionary<string, (int Count, long Exp)> _levelMonsterExp = new();
     private readonly Dictionary<string, long> _levelMapExp = new();
     private int _levelKills;
+
+    /// <summary>Kills since login (unlike the per-level count, never reset).</summary>
+    public int TotalKills { get; private set; }
     private long _levelKillExp;
     private string _lastExpMonster = string.Empty;
     private long _lastExpAmount;
@@ -391,6 +395,7 @@ public sealed partial class GameClient
         _levelMonsterExp.TryGetValue(monster, out var cur);
         _levelMonsterExp[monster] = (cur.Count + 1, cur.Exp + amount);
         _levelKills++;
+        TotalKills++;
         _levelKillExp += amount;
 
         string map = Path.GetFileNameWithoutExtension(_currentMapFile ?? string.Empty);

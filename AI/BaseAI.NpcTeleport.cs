@@ -12,6 +12,9 @@ public partial class BaseAI
 {
     private DateTime _nextNpcExploreCheck = DateTime.MinValue;
 
+    /// <summary>The map file this agent is on (for the shared map-population count).</summary>
+    public string? CurrentMapFileName => Client.CurrentMapFile;
+
     /// <summary>The route step being travelled, if it is an NPC teleport.</summary>
     private MapMovementEntry? CurrentNpcTravelStep()
     {

@@ -1767,16 +1767,39 @@ public partial class BaseAI
             _nextBestMapCheck = _nudgeUntil;
         }
 
+        // A map picked only to try it out: if nothing at all was killed there after a while (a house, a dead end, no
+        // monsters in reach), move on now instead of idling out the whole half hour with a crowd of other bots.
+        if (_exploreMap != null && GameClock.UtcNow >= _exploreCheckAt)
+        {
+            string here = string.IsNullOrEmpty(Client.CurrentMapFile) ? string.Empty :
+                Path.GetFileNameWithoutExtension(Client.CurrentMapFile);
+            if (string.Equals(here, _exploreMap, StringComparison.OrdinalIgnoreCase) && Client.TotalKills == _exploreKills)
+            {
+                Client.Log($"Nothing to kill on {here}, trying elsewhere");
+                _nextBestMapCheck = GameClock.UtcNow;
+            }
+            _exploreMap = null;
+        }
+
         if (GameClock.UtcNow >= _nextBestMapCheck)
         {
-            _nextBestMapCheck = GameClock.UtcNow + TimeSpan.FromHours(1);
+            // look again every half hour; one check in six tries a map we have no record of at this level, since
+            // the best maps are only ever found by trying them
+            _nextBestMapCheck = GameClock.UtcNow + TimeSpan.FromMinutes(30);
             string? selected = Client.GetBestMapForLevel();
-            if (selected == null || _forceExplore || Random.Next(20) == 0)
+            bool exploringNow = false;
+            // (low levels already level well where they are and mostly waste the long walks, so they rarely wander)
+            if (selected == null || _forceExplore || Random.Next(Client.Level >= 10 ? 6 : 20) == 0)
             {
+                exploringNow = true;
                 _forceExplore = false;
                 var explore = Client.GetRandomExplorationMap();
                 selected = string.IsNullOrEmpty(explore) ? _currentBestMap : explore;
             }
+
+            _exploreMap = exploringNow ? selected : null;
+            _exploreKills = Client.TotalKills;
+            _exploreCheckAt = GameClock.UtcNow + ExploreGiveUp;
 
             if (selected != _currentBestMap)
             {
@@ -2047,6 +2070,18 @@ public partial class BaseAI
         }
     }
 
+    private string? _exploreMap;
+    private int _exploreKills;
+    private DateTime _exploreCheckAt = DateTime.MinValue;
+    private static readonly TimeSpan ExploreGiveUp = TimeSpan.FromMinutes(10);
+    private DateTime _nextAutoRepairTrip = DateTime.MinValue;
+    private int _refreshRounds;
+    private const int MaxRefreshRounds = 2;
+    private DateTime _nextRefreshAllowed = DateTime.MinValue;
+    private static readonly TimeSpan RefreshCooldown = TimeSpan.FromMinutes(15);
+    private DateTime _nextAutoSellTrip = DateTime.MinValue;
+    private static readonly TimeSpan AutoSellCooldown = TimeSpan.FromMinutes(10);
+
     private async Task HandleInventoryAsync(bool force = false, bool keepIgnore = false)
     {
         if (_sellingItems) return;
@@ -2056,6 +2091,13 @@ public partial class BaseAI
         bool full = !Client.HasFreeBagSpace();
         bool heavy = Client.GetCurrentBagWeight() >= Client.GetMaxBagWeight() * 0.9;
         if (!force && !full && !heavy) return;
+        // A full bag the NPCs will not take (or an NPC that does not answer) must not send the bot shopping again
+        // every few seconds: an automatic trip happens at most once per cooldown.
+        if (!force)
+        {
+            if (GameClock.UtcNow < _nextAutoSellTrip) return;
+            _nextAutoSellTrip = GameClock.UtcNow + AutoSellCooldown;
+        }
 
         var items = inventory
             .Where(i => i != null && i.Info != null &&
@@ -2184,6 +2226,12 @@ public partial class BaseAI
 
         bool urgent = toRepair.Any(i => i.MaxDura > 0 && i.CurrentDura <= i.MaxDura * 0.05);
         if (!force && !urgent) return cantAfford;
+        if (!force)
+        {
+            // an urgent repair that no repairer can do must not send the bot back every few seconds
+            if (GameClock.UtcNow < _nextAutoRepairTrip) return cantAfford;
+            _nextAutoRepairTrip = GameClock.UtcNow + AutoSellCooldown;
+        }
 
         _repairingItems = true;
         Client.UpdateAction("repairing items...");
@@ -2290,7 +2338,8 @@ public partial class BaseAI
 
         if (!keepIgnore && NeedsImmediateSellOrRepair())
         {
-            TriggerInventoryRefresh();
+            if (GameClock.UtcNow >= _nextRefreshAllowed)
+                TriggerInventoryRefresh();
             return cantAfford;
         }
 
@@ -2625,7 +2674,8 @@ public partial class BaseAI
             while (_nudgeQueue.TryDequeue(out var queued))
                 ApplyNudge(queued.Command, queued.DoorCell);
 
-            if (!_refreshInventory && NeedsImmediateSellOrRepair() && !NudgePriority)
+            if (!_refreshInventory && NeedsImmediateSellOrRepair() && !NudgePriority &&
+                GameClock.UtcNow >= _nextRefreshAllowed)
                 TriggerInventoryRefresh();
 
             if (!Client.IsGrouped)
@@ -2637,8 +2687,16 @@ public partial class BaseAI
             else if (_refreshInventory)
             {
                 var cantAfford = await SellRepairAndBuyAsync();
-                if (!InventoryNeedsRefresh() || cantAfford)
+                // A shopping round that cannot finish (an NPC that is out of reach, items nobody buys, worn gear no
+                // repairer takes) used to repeat forever, each time with a town teleport: the bot never left town.
+                // Two rounds at most, then it goes back to work and may try again after a rest.
+                _refreshRounds++;
+                if (!InventoryNeedsRefresh() || cantAfford || _refreshRounds >= MaxRefreshRounds)
+                {
                     _refreshInventory = false;
+                    _refreshRounds = 0;
+                    _nextRefreshAllowed = GameClock.UtcNow + RefreshCooldown;
+                }
             }
             else
             {

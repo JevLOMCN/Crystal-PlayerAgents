@@ -323,19 +323,44 @@ public sealed partial class GameClient
     private async Task<T?> WithNpcDialogTimeoutAsync<T>(Func<CancellationToken, Task<T>> func, string action, string? details = null)
     {
         using var cts = new CancellationTokenSource(NpcDialogTimeoutMs);
+        var entry = _dialogEntry;
         try
         {
-            return await func(cts.Token);
+            var result = await func(cts.Token);
+            if (entry != null && result != null) _npcTimeoutStrikes.Remove((entry.Name, entry.MapFile, entry.X, entry.Y));
+            return result;
         }
         catch (OperationCanceledException)
         {
             var message = $"Timed out waiting for NPC dialog while {action}";
             if (!string.IsNullOrEmpty(details))
                 message += $" ({details})";
-            LogError(message);
+
+            // An NPC that keeps not answering (out of reach, wrong place...) must not be walked to again and again:
+            // after a few silent tries, leave it alone for a while so the bot goes back to fighting.
+            if (entry != null)
+            {
+                var key = (entry.Name, entry.MapFile, entry.X, entry.Y);
+                _npcTimeoutStrikes.TryGetValue(key, out int strikes);
+                _npcTimeoutStrikes[key] = ++strikes;
+                if (strikes >= NpcTimeoutStrikeLimit)
+                {
+                    _npcTimeoutStrikes.Remove(key);
+                    IgnoreNpc(entry);
+                    message += $" - ignoring {entry.Name} for a while";
+                }
+            }
+            // log the first one in full, then only the occasional repeat, so Error.txt does not fill up
+            if (++_npcTimeoutLogCount <= 3 || _npcTimeoutLogCount % 50 == 0)
+                LogError(message);
             return default;
         }
     }
+
+    private NpcEntry? _dialogEntry;
+    private int _npcTimeoutLogCount;
+    private const int NpcTimeoutStrikeLimit = 2;
+    private readonly Dictionary<(string, string, int, int), int> _npcTimeoutStrikes = new();
 
     private async Task<bool> ReviveIfDeadAsync()
     {
@@ -1517,7 +1542,7 @@ public sealed partial class GameClient
         // like us have been dying so one agent's death steers all the others away.
         var candidates = _expRateMemory.GetRatesForLevel(_playerClass.Value, _level)
             .Where(kv => !MapTooDangerous(kv.Key))
-            .Select(kv => (Map: kv.Key, Score: kv.Value / (1.0 + Math.Min(3.0, MapDeathScore(kv.Key)))))
+            .Select(kv => (Map: kv.Key, Score: kv.Value / (1.0 + Math.Min(3.0, MapDeathScore(kv.Key))) / MapCrowd(kv.Key)))
             .OrderByDescending(x => x.Score)
             .Take(3)
             .Select(x => x.Map)
@@ -1564,7 +1589,19 @@ public sealed partial class GameClient
         }).ToList();
 
         if (candidates.Count == 0) return null;
-        return candidates[_random.Next(candidates.Count)];
+
+        // prefer the emptier half of the unexplored maps, so exploring also spreads the bots out
+        var emptier = candidates.OrderBy(m => MapPopulation.Count(m)).Take(Math.Max(1, (candidates.Count + 1) / 2)).ToList();
+        return emptier[_random.Next(emptier.Count)];
+    }
+
+    /// <summary>Crowding of a map as a divisor for its score; the map we stand on does not count ourselves.</summary>
+    private double MapCrowd(string map)
+    {
+        double factor = MapPopulation.CrowdFactor(map);
+        bool here = string.Equals(Path.GetFileNameWithoutExtension(map),
+            Path.GetFileNameWithoutExtension(_currentMapFile ?? string.Empty), StringComparison.OrdinalIgnoreCase);
+        return here ? Math.Max(1.0, factor - 1.0 / MapPopulation.CrowdSoftLimit) : factor;
     }
 
     private Task RandomStartupDelayAsync() => GameClock.Delay(_random.Next(1000, 3000));
@@ -2505,6 +2542,7 @@ public sealed partial class GameClient
     {
         StopMovement();
         _dialogNpcId = id;
+        _dialogEntry = entry;
         _npcInteractionStart = GameClock.UtcNow;
         _npcActionTasks.Clear();
         _processingNpcAction = false;
@@ -2528,6 +2566,7 @@ public sealed partial class GameClient
     {
         StopMovement();
         _dialogNpcId = id;
+        _dialogEntry = entry;
         _npcInteractionStart = GameClock.UtcNow;
         _recentNpcInteractions[(entry.Name, entry.MapFile, entry.X, entry.Y)] = GameClock.UtcNow;
         _npcInteraction = new NPCInteraction(this, id);
@@ -2536,6 +2575,7 @@ public sealed partial class GameClient
     internal void EndTransaction()
     {
         _dialogNpcId = null;
+        _dialogEntry = null;
         _npcInteraction = null;
         ProcessNextNpcInQueue();
     }
