@@ -1526,6 +1526,56 @@ public partial class BaseAI
         return false;
     }
 
+    // ---- Door hunting: a map we cannot leave (arrived by a one-way teleport, the way out never seen) ----
+    private string? _huntMap;
+    private int _noRouteCount;
+    private readonly HashSet<Point> _huntVisited = new();
+    private const int NoRouteBeforeHunt = 3;
+
+    /// <summary>Called when no known route leads out of this map. After a few misses the bot starts to hunt for the exit.</summary>
+    private void NoteNoRoute()
+    {
+        string here = string.IsNullOrEmpty(Client.CurrentMapFile) ? string.Empty : Path.GetFileNameWithoutExtension(Client.CurrentMapFile);
+        if (!string.Equals(here, _huntMap, StringComparison.OrdinalIgnoreCase))
+        {
+            _huntMap = here;
+            _noRouteCount = 0;
+            _huntVisited.Clear();
+        }
+        if (++_noRouteCount == NoRouteBeforeHunt)
+            Client.Log($"No known way out of {here}: walking every cell to find the exit");
+    }
+
+    /// <summary>
+    /// While hunting for an exit, the nearest cell not stood on yet. Walking onto the exit makes the usual map-change
+    /// code record the door, which is how every other door was learned. Null when not hunting.
+    /// </summary>
+    private Point? PickDoorHuntPoint(MapData map, Point current)
+    {
+        string here = string.IsNullOrEmpty(Client.CurrentMapFile) ? string.Empty : Path.GetFileNameWithoutExtension(Client.CurrentMapFile);
+        if (!string.Equals(here, _huntMap, StringComparison.OrdinalIgnoreCase) || _noRouteCount < NoRouteBeforeHunt)
+            return null;
+
+        for (int dx = -1; dx <= 1; dx++)
+            for (int dy = -1; dy <= 1; dy++)
+                _huntVisited.Add(new Point(current.X + dx, current.Y + dy));
+
+        Point? best = null;
+        int bestDist = int.MaxValue;
+        foreach (var cell in map.WalkableCells)
+        {
+            if (_huntVisited.Contains(cell) || Client.BlockingCells.Contains(cell)) continue;
+            int d = Functions.MaxDistance(current, cell);
+            if (d < bestDist) { bestDist = d; best = cell; }
+        }
+        if (best == null)
+        {
+            _huntVisited.Clear();   // everything seen: start over (the exit may have been blocked by a crowd)
+            return null;
+        }
+        return best;
+    }
+
     protected async Task<bool> TravelToMapAsync(string destMapFile)
     {
         if (GameClock.UtcNow < _travelPauseUntil)
@@ -1536,6 +1586,7 @@ public partial class BaseAI
         Client.Log(path == null ? "Travel path not found" : $"Travel path has {path.Count} steps");
         if (path == null)
         {
+            NoteNoRoute();
             _travelPath = null;
             _searchDestination = null;
             _lastRoamDirection = null;
@@ -2932,7 +2983,7 @@ public partial class BaseAI
                         !map.IsWalkable(_searchDestination.Value.X, _searchDestination.Value.Y) ||
                         Client.BlockingCells.Contains(_searchDestination.Value))
                     {
-                        _searchDestination = GetRandomPoint(map, Random, current, 50, _lastRoamDirection);
+                        _searchDestination = PickDoorHuntPoint(map, current) ?? GetRandomPoint(map, Random, current, 50, _lastRoamDirection);
                         _lastRoamDirection = Functions.DirectionFromPoint(current, _searchDestination.Value);
                         _currentRoamPath = null;
                         _nextPathFindTime = DateTime.MinValue;
