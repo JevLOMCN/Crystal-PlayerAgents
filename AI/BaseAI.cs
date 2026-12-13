@@ -698,7 +698,8 @@ public partial class BaseAI
             }
             else
             {
-                var newDelayTicks = Math.Max(info.Delay.Ticks * 2, baseDelay.Ticks);
+                // doubling forever overflows DateTime and killed the agent: cap at an hour
+                var newDelayTicks = Math.Min(TimeSpan.FromHours(1).Ticks, Math.Max(info.Delay.Ticks * 2, baseDelay.Ticks));
                 info.Delay = TimeSpan.FromTicks(newDelayTicks);
                 info.LinearIncrease = false;
             }
