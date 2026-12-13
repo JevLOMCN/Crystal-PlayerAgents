@@ -165,7 +165,7 @@ public sealed partial class GameClient
         foreach (var e in _npcMemory.GetAll())
         {
             if (IsNpcIgnored(e)) continue;
-            if (bank.IsExplored(e)) continue;
+            if (bank.IsExplored(e) && !bank.HasRetryable(e, _level, _gold)) continue;
 
             int dist = GetNpcTravelDistance(e, Math.Min(maxDistance, bestDist));
             if (dist > maxDistance || dist >= bestDist) continue;
@@ -232,13 +232,16 @@ public sealed partial class GameClient
             var known = bank.Find(entry, pathText);
             NpcClick? click = null;
 
-            if (known == null)
+            if (known == null || NpcButtonMemoryBank.CanRetry(known, _level, _gold))
             {
+                int attempts = known?.Attempts ?? 0;
                 // only a button on the page being shown can be pressed, so get back to this page first
                 if (await ReplayNpcPathAsync(interaction, path) == null) return NpcExploreResult.Aborted;
 
+                uint goldBefore = _gold;
+                ushort levelBefore = _level;
                 click = await ClickNpcKeyAsync(interaction, button.Key);
-                known = RecordNpcClick(bank, entry, pathText, button, pageText, click);
+                known = RecordNpcClick(bank, entry, pathText, button, pageText, click, attempts + 1, levelBefore, goldBefore);
                 if (click.Teleported)
                 {
                     Log($"{entry.Name}: '{button.Text}' teleported me to {click.DestMap} ({click.DestLocation.X},{click.DestLocation.Y})" +
@@ -270,7 +273,7 @@ public sealed partial class GameClient
     }
 
     private NpcButtonEntry RecordNpcClick(NpcButtonMemoryBank bank, NpcEntry entry, string pathText,
-        NpcButton button, string parentPageText, NpcClick click)
+        NpcButton button, string parentPageText, NpcClick click, int attempts, int triedLevel, long triedGold)
     {
         string said = click.Text;
         string outcome = click.Teleported ? NpcButtonMemoryBank.TeleportOutcome
@@ -293,7 +296,10 @@ public sealed partial class GameClient
             DestY = click.Teleported ? click.DestLocation.Y : null,
             GoldCost = outcome == "Nothing" ? null : gold,
             MinLevel = outcome == "Nothing" ? null : level,
-            Message = said.Length > 240 ? said[..240] : said
+            Message = said.Length > 240 ? said[..240] : said,
+            Attempts = attempts,
+            TriedLevel = triedLevel,
+            TriedGold = triedGold
         };
         bank.Record(entry, result);
         return result;

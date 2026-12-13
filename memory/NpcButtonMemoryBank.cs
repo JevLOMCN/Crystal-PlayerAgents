@@ -23,6 +23,11 @@ public sealed class NpcButtonEntry
     public string? Message { get; set; }
     /// <summary>How many times using this teleport later failed (refused, NPC gone...).</summary>
     public int Failures { get; set; }
+    /// <summary>Level and gold of the bot that last pressed this button, so a refusal can be retried by a better-off bot.</summary>
+    public int? TriedLevel { get; set; }
+    public long? TriedGold { get; set; }
+    /// <summary>How many times the button has been pressed to learn what it does.</summary>
+    public int Attempts { get; set; }
     public DateTime TimeUtc { get; set; } = DateTime.UtcNow;
 }
 
@@ -67,6 +72,44 @@ public sealed class NpcButtonMemoryBank
     public static void ReleaseClaim(NpcEntry npc) => Claims.TryRemove(NpcKey(npc), out _);
 
     public bool IsExplored(NpcEntry npc) => (Live(npc) ?? npc).ButtonsExplored;
+
+    private static readonly Regex RefusalWords = new(
+        @"sorry|not enough|cannot|can't|can not|unable|insufficient|require|need|too low|too weak|only|must",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private const int MaxLearningAttempts = 4;
+
+    /// <summary>
+    /// True when a button that did nothing useful for an earlier bot (refused for gold or level, or just no answer)
+    /// is worth pressing again by a bot that now meets the requirement, or is clearly better off than the last one.
+    /// </summary>
+    public static bool CanRetry(NpcButtonEntry b, int level, long gold)
+    {
+        if (b.Outcome == TeleportOutcome || b.Outcome == "Page") return false;
+        if (b.Attempts >= MaxLearningAttempts) return false;
+        bool refusal = b.GoldCost.HasValue || b.MinLevel.HasValue ||
+                       (b.Message != null && RefusalWords.IsMatch(b.Message));
+        if (!refusal) return false;
+
+        if (b.GoldCost.HasValue && gold < b.GoldCost.Value) return false;
+        if (b.MinLevel.HasValue && level < b.MinLevel.Value) return false;
+
+        // requirement known and now met: retry unless this very bot-state already failed it
+        bool richer = gold > (b.TriedGold ?? 0);
+        bool higher = level > (b.TriedLevel ?? 0);
+        if (b.GoldCost.HasValue || b.MinLevel.HasValue)
+            return (b.TriedGold ?? 0) < (b.GoldCost ?? 0) || (b.TriedLevel ?? 0) < (b.MinLevel ?? 0) || b.Attempts < 2;
+
+        // reason unknown: only try again when the new bot has clearly more to offer
+        return (higher && level >= (b.TriedLevel ?? 0) + 5) || (richer && gold >= (b.TriedGold ?? 0) * 2 + 1000);
+    }
+
+    /// <summary>True when this NPC has a refused button that a bot of this level and gold should try again.</summary>
+    public bool HasRetryable(NpcEntry npc, int level, long gold)
+    {
+        var live = Live(npc);
+        if (live?.Buttons == null) return false;
+        lock (live.Buttons) return live.Buttons.Any(b => CanRetry(b, level, gold));
+    }
 
     public NpcButtonEntry? Find(NpcEntry npc, string path)
     {
