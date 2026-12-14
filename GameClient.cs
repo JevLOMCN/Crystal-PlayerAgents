@@ -2897,6 +2897,8 @@ public sealed partial class GameClient
                 DateTime stuckSince = DateTime.MinValue;
                 bool needsNewPath = true;
                 List<Point> p = new List<Point>();
+                const int PaceWindow = 30;
+                var recent = new Queue<Point>();
 
                 var moveStarted = GameClock.UtcNow;
                 while (!Disconnected && Functions.MaxDistance(CurrentLocation, dest) > destRange)
@@ -2953,6 +2955,21 @@ public sealed partial class GameClient
                     }
 
                     lastLoc = CurrentLocation;
+
+                    // Pacing between a couple of cells is not "stuck" (the position keeps changing) but gets nowhere.
+                    recent.Enqueue(CurrentLocation);
+                    if (recent.Count > PaceWindow) recent.Dequeue();
+                    if (recent.Count == PaceWindow && recent.Distinct().Count() <= 3 &&
+                        Functions.MaxDistance(CurrentLocation, dest) > destRange)
+                    {
+                        Log($"Pacing around {CurrentLocation.X},{CurrentLocation.Y} without getting to the NPC, giving up on it");
+                        var npcHere = _npcMemory.GetAll().FirstOrDefault(n => n.X == dest.X && n.Y == dest.Y &&
+                            string.Equals(Path.GetFileNameWithoutExtension(n.MapFile),
+                                Path.GetFileNameWithoutExtension(_currentMapFile), StringComparison.OrdinalIgnoreCase));
+                        if (npcHere != null) IgnoreNpc(npcHere);
+                        NpcTravelPaused?.Invoke();
+                        return false;
+                    }
                 }
 
                 return Functions.MaxDistance(CurrentLocation, dest) <= destRange;
