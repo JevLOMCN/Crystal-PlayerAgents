@@ -36,6 +36,18 @@ public sealed partial class GameClient
         return dist;
     }
 
+    /// <summary>Most bots a shop map may hold before others look for a different NPC (a small room gridlocks).</summary>
+    private const int NpcMapCrowdLimit = 30;
+
+    /// <summary>True when the NPC is on another map that already holds too many bots to get in and out of.</summary>
+    private bool NpcMapTooCrowded(NpcEntry e)
+    {
+        string npcMap = System.IO.Path.GetFileNameWithoutExtension(e.MapFile) ?? string.Empty;
+        string here = System.IO.Path.GetFileNameWithoutExtension(_currentMapFile) ?? string.Empty;
+        if (string.Equals(npcMap, here, StringComparison.OrdinalIgnoreCase)) return false;
+        return MapPopulation.Count(npcMap) >= NpcMapCrowdLimit;
+    }
+
     private bool TryFindNearestNpc(
         Func<NpcEntry, bool> match,
         out uint id,
@@ -52,6 +64,7 @@ public sealed partial class GameClient
         foreach (var e in _npcMemory.GetAll())
         {
             if (IsNpcIgnored(e)) continue;
+            if (NpcMapTooCrowded(e)) continue;
             if (!match(e)) continue;
 
             int dist = GetNpcTravelDistance(e, bestDist);
@@ -96,6 +109,7 @@ public sealed partial class GameClient
         foreach (var e in _npcMemory.GetAll())
         {
             if (IsNpcIgnored(e)) continue;
+            if (NpcMapTooCrowded(e)) continue;
             var types = match(e);
             if (types.Count == 0) continue;
 
